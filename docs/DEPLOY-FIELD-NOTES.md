@@ -5,7 +5,7 @@ connection, including every failure actually hit along the way and what each one
 to mean. No secrets in this file.
 
 The README is the authoritative, newer guide. This install used polling only, so it does not
-turn on instant delivery (README step 3.5). Where the two differ, follow the README. The traps
+turn on instant delivery (README step 3.2). Where the two differ, follow the README. The traps
 below (T1–T6) are the part the README does not cover.
 
 ## The happy path this install followed (in the order that worked)
@@ -18,6 +18,7 @@ below (T1–T6) are the part the README does not cover.
    claimed (see trap T1). The printed URL (`https://chatmany.<subdomain>.workers.dev`) is
    `MY ADDRESS` for everything below.
 5. **Set `REDIRECT_URI`** in `wrangler.toml` to `MY ADDRESS/auth/callback`, redeploy.
+   *(No longer needed: leave it empty and chatmany uses its own address.)*
 6. **Owner token** — invent one (`openssl rand -hex 32`), store with
    `wrangler secret put OWNER_TOKEN` (or `wrangler secret bulk secrets.json`).
 7. **Meta app** — developers.facebook.com → Create app → use case
@@ -39,7 +40,8 @@ below (T1–T6) are the part the README does not cover.
     instagram.com → Settings → **Apps and websites → Tester Invites → Accept**.
 12. **Worker secrets** — `APP_ID` + `APP_SECRET` (the Instagram pair from step 8) via
     `wrangler secret bulk`.
-13. **Connect** — open `MY ADDRESS/auth/authorize`, click Allow on Instagram's consent page →
+13. **Connect** — open `MY ADDRESS`, sign in with the owner token, click
+    **Connect Instagram**, then Allow on Instagram's consent page →
     "Connected ✅ … Token valid ~60 days". Verify with
     `curl -H "Authorization: Bearer $OWNER_TOKEN" MY_ADDRESS/api/status`.
 
@@ -77,11 +79,11 @@ Role" — Meta changed the error text to something worse.
 `/refresh_access_token` — no `/vXX.X/` prefix (both paths exist, but code in this repo now
 pins the documented unversioned form, verified live).
 
-**T5 — OAuth state is single-slot.** Hitting `/auth/authorize` twice (browser prefetch,
+**T5 — OAuth state was single-slot (fixed).** Hitting `/auth/authorize` twice (browser prefetch,
 double-click) overwrites the stored CSRF state and the first consent flow lands on
 "Invalid state (possible CSRF)". Retrying the connect once fixes it.
 
-**T6 — publish-state silence (README step 3.6).** An unpublished app returns
+**T6 — publish-state silence (README step 3.4).** An unpublished app returns
 empty comment/message lists with no error. Publish before debugging anything else.
 
 ## Verification ladder (each step proves the previous)
