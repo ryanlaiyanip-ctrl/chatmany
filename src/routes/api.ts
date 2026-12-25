@@ -7,7 +7,6 @@ import {
   deleteCampaign,
   eventCountsByType,
   getAllCampaigns,
-  getAuth,
   listConversations,
   now,
   setCampaignActive,
@@ -15,8 +14,8 @@ import {
   upsertCampaign,
 } from "../db";
 import { buildRuntime } from "../runtime";
-import { getPollAgeSeconds, getPollError } from "../poller/messagePoll";
-import { getCommentPollError } from "../poller/commentPoll";
+import { connectionStatus } from "../health";
+import { handleConnect } from "./auth";
 import type { Env } from "../types";
 import { json } from "./http";
 
@@ -25,7 +24,8 @@ export async function handleApi(env: Env, req: Request, url: URL): Promise<Respo
   const method = req.method.toUpperCase();
 
   // Connection status + connected profile (drives the preview + settings screen).
-  if (path === "/api/status" && method === "GET") return statusResponse(env);
+  if (path === "/api/status" && method === "GET") return json(await connectionStatus(env));
+  if (path === "/api/connect" && method === "POST") return handleConnect(env, url);
 
   // Live account media for the builder picker + preview.
   if (path === "/api/media" && method === "GET") return mediaResponse(env);
@@ -45,38 +45,11 @@ export async function handleApi(env: Env, req: Request, url: URL): Promise<Respo
   return json({ error: "not found" }, 404);
 }
 
-async function statusResponse(env: Env): Promise<Response> {
-  const auth = await getAuth(env.DB);
-  if (!auth) return json({ connected: false });
-  // Poll health belongs HERE, not only on /auth/status: this is the endpoint the dashboard calls.
-  // The signal added after the 2026-08-09 stall went onto /auth/status, which nothing in the UI
-  // ever requests — so the one thing built to make a frozen poller visible was itself invisible.
-  const pollAge = await getPollAgeSeconds(env.DB);
-  const pollError = await getPollError(env.DB);
-  const commentPollError = await getCommentPollError(env.DB);
-  return json({
-    connected: true,
-    username: auth.username,
-    account_type: auth.account_type,
-    profile_picture_url: auth.profile_picture_url,
-    ig_user_id: auth.ig_user_id,
-    expires_at: auth.expires_at,
-    expires_in_days: Math.max(0, Math.round((auth.expires_at - now()) / 86400)),
-    token_expired: auth.expires_at <= now(),
-    // A healthy message poll refreshes its cursor every tick, so anything past a few minutes means
-    // the poller is not completing. null means it has never run.
-    poll_age_seconds: pollAge,
-    poll_healthy: pollAge !== null && pollAge < 600 && !commentPollError,
-    poll_error: pollError,
-    comment_poll_error: commentPollError,
-  });
-}
-
 async function mediaResponse(env: Env): Promise<Response> {
   const rt = await buildRuntime(env);
   if (!rt) return json({ error: "not connected" }, 400);
   try {
-    const media = await rt.client.getMedia(30);
+    const media = await rt.client.getMedia(100);
     return json({ media });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : String(e) }, 502);
@@ -98,7 +71,7 @@ async function campaignSave(env: Env, req: Request): Promise<Response> {
   } catch {
     return json({ error: "invalid JSON" }, 400);
   }
-  const payload = body as { campaign?: unknown; active?: boolean };
+  const payload = (body ?? {}) as { campaign?: unknown; active?: boolean };
   let campaign;
   try {
     campaign = validateCampaign(payload.campaign);
@@ -132,7 +105,7 @@ async function campaignDelete(env: Env, req: Request): Promise<Response> {
 
 async function dashboard(env: Env, url: URL): Promise<Response> {
   const campaignId = url.searchParams.get("campaign_id");
-  const days = Math.max(1, Math.min(365, Number(url.searchParams.get("days")) || 30));
+  const days = Math.max(1, Math.min(3650, Number(url.searchParams.get("days")) || 30));
   const since = now() - days * 86400;
   const counts = await eventCountsByType(env.DB, campaignId, since);
 
@@ -189,7 +162,7 @@ async function contacts(env: Env, url: URL): Promise<Response> {
 
 async function contactsCsv(env: Env, url: URL): Promise<Response> {
   const campaignId = url.searchParams.get("campaign_id");
-  const rows = await listConversations(env.DB, campaignId);
+  const rows = await listConversations(env.DB, campaignId, 100_000); // everyone, not just the page's 500
   const header = ["username", "igsid", "campaign_id", "status", "followed", "email", "updated_at"];
   const lines = [header.join(",")];
   for (const r of rows) {
@@ -219,12 +192,12 @@ function csv(v: string): string {
   // email becomes a live formula in the owner's own export. A leading apostrophe forces the cell to
   // be read as text; Excel and Sheets both hide it in the displayed value.
   const safe = /^[=+\-@]/.test(v) ? `'${v}` : v;
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 async function safeJson(req: Request): Promise<Record<string, unknown>> {
   try {
-    return (await req.json()) as Record<string, unknown>;
+    return ((await req.json()) ?? {}) as Record<string, unknown>;
   } catch {
     return {};
   }

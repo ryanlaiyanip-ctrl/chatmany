@@ -13,7 +13,8 @@ export interface Env {
   /** Webhook mode only: seconds between slow reconciliation polls that catch missed webhook
    *  deliveries. "off" or 0 disables them (pure push). Defaults to 900. */
   WEBHOOK_RECONCILE_SECONDS?: string;
-  REDIRECT_URI: string;
+  /** Optional. Empty means this Worker's own address + /auth/callback. */
+  REDIRECT_URI?: string;
 
   // secrets (wrangler secret put ...)
   APP_ID: string;

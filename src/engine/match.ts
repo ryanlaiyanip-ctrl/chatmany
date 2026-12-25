@@ -40,10 +40,9 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Extract a valid email from free text (chip fallback: user types their address). */
 export function extractEmail(text: string | undefined): string | null {
-  if (!text) return null;
-  const trimmed = text.trim();
-  if (EMAIL_RE.test(trimmed)) return trimmed;
-  // Also catch an email embedded in a longer reply.
-  const m = trimmed.match(/[^\s@]+@[^\s@]+\.[^\s@]+/);
-  return m ? m[0] : null;
+  // Brackets, quotes and separators end an address, and sentence punctuation after it is not part of
+  // it: "it's bob@x.com." must not be saved with the full stop.
+  const m = text?.match(/[^\s@<>()[\]{},;:"“”]+@[^\s@<>()[\]{},;:"“”]+/);
+  const email = m?.[0].replace(/^['‘’.]+|['‘’.!?…]+$/gu, "");
+  return email && EMAIL_RE.test(email) ? email : null;
 }

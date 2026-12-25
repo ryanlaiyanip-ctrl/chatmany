@@ -10,10 +10,18 @@ export function json(body: unknown, status = 200): Response {
 }
 
 export function html(body: string, status = 200): Response {
-  return new Response(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;max-width:40rem;margin:3rem auto;padding:0 1rem">${body}</body>`, {
+  return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>chatmany</title><body style="font-family:system-ui;max-width:40rem;margin:3rem auto;padding:0 1rem">${body}</body>`, {
     status,
     headers: { "content-type": "text/html; charset=utf-8" },
   });
+}
+
+/** A result page with a way back: these open in the same tab the dashboard was in. */
+export function resultPage(body: string, status = 200): Response {
+  return html(
+    `${body}<p style="margin-top:2rem"><a href="/" style="display:inline-block;background:#2d7ff9;color:#fff;text-decoration:none;font-weight:600;padding:.7rem 1.2rem;border-radius:10px">${status === 200 ? "Open your dashboard" : "Back to your dashboard"}</a></p>`,
+    status,
+  );
 }
 
 export function redirect(location: string, status = 302): Response {

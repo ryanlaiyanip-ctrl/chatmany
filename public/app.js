@@ -3,7 +3,7 @@
    the same campaigns/events/conversations tables the engine uses — no new funnel behavior. */
 
 const TOKEN_KEY = "chatmany_token";
-const GH_URL = "https://github.com/";
+const GH_URL = "https://github.com/ryanlaiyanip-ctrl/chatmany";
 
 const store = {
   token: localStorage.getItem(TOKEN_KEY) || "",
@@ -68,7 +68,7 @@ function toast(msg, isErr = false) {
   setTimeout(() => {
     t.classList.remove("show");
     setTimeout(() => t.remove(), 250);
-  }, 2400);
+  }, isErr ? 6000 : 2400); // errors say what to do next, so leave time to read them
 }
 
 /* ---------------- icons ---------------- */
@@ -96,8 +96,9 @@ async function boot() {
   if (!store.token) return renderLogin();
   try {
     store.status = await api("/api/status");
-  } catch {
-    return; // renderLogin already shown on 401
+  } catch (e) {
+    if (store.token) renderLogin(`Couldn't load your dashboard: ${e.message}`); // a 401 has already shown its own message
+    return;
   }
   renderApp();
 }
@@ -124,11 +125,12 @@ function renderLogin(err) {
     store.token = val;
     try {
       store.status = await api("/api/status");
-      localStorage.setItem(TOKEN_KEY, val);
-      renderApp();
-    } catch {
-      /* 401 handled */
+    } catch (e) {
+      if (store.token) renderLogin(`Couldn't sign in: ${e.message}`); // a 401 has already shown its own message
+      return;
     }
+    localStorage.setItem(TOKEN_KEY, val);
+    renderApp();
   };
   $("#go").onclick = submit;
   $("#tok").onkeydown = (e) => {
@@ -155,10 +157,10 @@ function renderApp() {
         </nav>
         <div class="sidebar-footer">
           <div class="profile">
-            <img class="avatar" src="${s.profile_picture_url || ""}" alt="" onerror="this.style.visibility='hidden'"/>
+            <img class="avatar" src="${esc(s.profile_picture_url || "")}" alt="" onerror="this.style.visibility='hidden'"/>
             <div class="who">
               <div class="handle">${s.connected ? "@" + esc(s.username || "account") : "Not connected"}</div>
-              <span class="tag">self-hosted</span>
+              ${s.connected ? `<button class="link-btn" id="disconnect">Disconnect</button>` : `<span class="tag">self-hosted</span>`}
             </div>
           </div>
           <a class="gh-link" href="${GH_URL}" target="_blank" rel="noopener">${ICON.github}<span>Star on GitHub</span></a>
@@ -174,12 +176,21 @@ function renderApp() {
   app.appendChild(layout);
   layout.querySelectorAll(".nav-item").forEach((b) => {
     b.onclick = () => {
-      if (store.page === "create" && b.dataset.page !== "create" && !confirmDiscard("leave this page")) return;
-      store.page = b.dataset.page;
-      paintNav();
-      route();
+      if (store.page === "create" && !confirmDiscard("leave this page")) return;
+      goTo(b.dataset.page);
     };
   });
+  const disconnectBtn = $("#disconnect");
+  if (disconnectBtn) disconnectBtn.onclick = disconnectInstagram;
+  paintNav();
+  route();
+}
+
+/** Switch page. The draft goes with it, so Create always opens fresh and discarded edits stay gone. */
+function goTo(page) {
+  store.draft = null;
+  store.savedSnapshot = null;
+  store.page = page;
   paintNav();
   route();
 }
@@ -188,17 +199,58 @@ function paintNav() {
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === store.page));
 }
 
-// /auth/authorize is owner-gated. A link navigation cannot send an Authorization header, so the
-// token goes in the query; the redirect it returns sets Referrer-Policy: no-referrer.
-function authorizeUrl() {
-  return `/auth/authorize?token=${encodeURIComponent(store.token)}`;
+/**
+ * Start connecting Instagram. The server hands back Instagram's approval URL, so the owner token
+ * stays out of the address bar and setup mistakes show up here instead of on Instagram's page.
+ */
+async function connectInstagram(btn) {
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Opening Instagram…";
+  try {
+    const { url } = await api("/api/connect", { method: "POST" });
+    location.href = url;
+  } catch (e) {
+    if (store.token) toast(e.message, true);
+  }
+  // Also covers coming back with the browser's Back button, which restores this page as it was.
+  setTimeout(() => {
+    btn.disabled = false;
+    btn.textContent = label;
+  }, 1500);
+}
+
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-connect]");
+  if (btn) connectInstagram(btn);
+});
+
+async function disconnectInstagram() {
+  const who = store.status.username ? "@" + store.status.username : "Instagram";
+  if (!confirm(`Disconnect ${who}?\n\nYour automations stop until you connect again. Your automations and contacts are kept.`)) return;
+  try {
+    await api("/auth/disconnect", { method: "POST" });
+    store.status = { connected: false };
+    store.media = [];
+    store.draft = null;
+    store.savedSnapshot = null;
+    renderApp();
+    toast("Instagram disconnected");
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 
 function connectBanner() {
   const s = store.status || {};
-  if (s.connected && !s.token_expired) return "";
-  const msg = s.connected && s.token_expired ? "Your Instagram token expired — reconnect to resume." : "No Instagram account connected yet.";
-  return `<div class="banner">${msg} <a href="${authorizeUrl()}">Connect Instagram</a></div>`;
+  const banner = (msg, label) =>
+    `<div class="banner">${esc(msg)} <button class="link-btn" data-connect>${label}</button></div>`;
+  if (!s.connected) return banner("No Instagram account connected yet.", "Connect Instagram");
+  if (s.token_expired) return banner("Your Instagram token expired — reconnect to resume.", "Reconnect");
+  const problem = (s.comment_poll_error || s.poll_error || {}).message;
+  if (problem) return banner(`Automations may not be running: ${problem}`, "Reconnect");
+  if (s.poll_stalled) return banner("chatmany hasn't checked Instagram in a while, so automations may be paused.", "Reconnect");
+  return "";
 }
 
 /**
@@ -213,14 +265,22 @@ function renderConnectGate(view, what) {
       <div class="gate-icon">${ICON.send}</div>
       <h2>Connect Instagram first</h2>
       <p>${esc(what)} need a connected Instagram Professional account — there's nothing for an automation to watch or send until one is linked.</p>
-      <a class="btn primary" href="${authorizeUrl()}">Connect Instagram</a>
+      <button class="btn primary" data-connect>Connect Instagram</button>
       <p class="gate-hint">You'll approve access on Instagram's own page. chatmany never sees your password.</p>
     </div></div>`;
 }
 
+/**
+ * Pages load data before they draw. Each render takes a ticket, and one that finds a newer ticket
+ * after a load stops there, so a slow page can't draw over the one you have since moved to.
+ */
+let renderTicket = 0;
+const isStale = (ticket) => ticket !== renderTicket;
+
 function route() {
   const view = $("#view");
   view.innerHTML = `<div class="empty">Loading…</div>`;
+  renderTicket++;
   if (store.page === "automations") renderAutomations();
   else if (store.page === "create") renderCreate();
   else if (store.page === "dashboard") renderDashboard();
@@ -245,7 +305,6 @@ function timeAgo(ts) {
 function openInBuilder(campaign) {
   store.draft = campaign ? draftFromCampaign(campaign) : defaultDraft();
   markSaved();
-  store.mediaShowAll = false;
   store.page = "create";
   paintNav();
   route();
@@ -260,7 +319,7 @@ async function deleteCampaigns(ids) {
     await Promise.all(ids.map((id) => api("/api/campaigns/delete", { method: "POST", body: { campaign_id: id } })));
     store.selectedAutomations.clear();
     toast(ids.length === 1 ? "Automation deleted" : `${ids.length} automations deleted`);
-    renderAutomations();
+    if (store.page === "automations") renderAutomations();
   } catch (e) {
     toast(e.message, true);
   }
@@ -281,7 +340,8 @@ async function archiveCampaigns(ids, archived) {
         ? ids.length === 1 ? "Automation archived" : `${ids.length} automations archived`
         : ids.length === 1 ? "Automation restored" : `${ids.length} automations restored`,
     );
-    archived ? renderAutomations() : renderArchive();
+    if (store.page === "automations") renderAutomations();
+    else if (store.page === "archive") renderArchive();
   } catch (e) {
     toast(e.message, true);
   }
@@ -290,10 +350,18 @@ async function archiveCampaigns(ids, archived) {
 /* ================= AUTOMATIONS (list) ================= */
 async function renderAutomations() {
   const view = $("#view");
-  if (!(store.status || {}).connected) return renderConnectGate(view, "Automations");
+  const ticket = ++renderTicket;
   try {
+    // Connection and polling health change while the tab sits open, so re-check on every visit.
+    const wasConnected = Boolean((store.status || {}).connected);
+    const status = await api("/api/status");
+    if (isStale(ticket)) return;
+    store.status = status;
+    if (status.connected !== wasConnected) return renderApp();
+    if (!status.connected) return renderConnectGate(view, "Automations");
     store.campaigns = (await api("/api/campaigns")).campaigns || [];
   } catch (e) {
+    if (isStale(ticket)) return;
     view.innerHTML = connectBanner() + `<div class="empty">${esc(e.message)}</div>`;
     return;
   }
@@ -317,6 +385,7 @@ async function renderAutomations() {
       }
     }),
   );
+  if (isStale(ticket)) return;
   store.automationStats = Object.fromEntries(statsEntries);
 
   view.innerHTML = `
@@ -342,7 +411,7 @@ async function renderAutomations() {
 
   $("#newauto").onclick = () => openInBuilder(null);
   $("#newfolder").onclick = () => toast("Folders are coming soon");
-  $("#trashlink").onclick = () => { store.page = "archive"; paintNav(); route(); };
+  $("#trashlink").onclick = () => goTo("archive");
   $("#gridlink").onclick = () => toast("Grid view is coming soon");
   $("#autotrigger").onchange = () => {}; // only one trigger type exists today (comment); reserved for future triggers
   $("#autosearch").oninput = (e) => {
@@ -438,12 +507,15 @@ function paintAutoList() {
 /* ================= ARCHIVE ================= */
 async function renderArchive() {
   const view = $("#view");
+  const ticket = ++renderTicket;
   try {
     store.archiveCampaigns = (await api("/api/campaigns?archived=1")).campaigns || [];
   } catch (e) {
+    if (isStale(ticket)) return;
     view.innerHTML = connectBanner() + `<div class="empty">${esc(e.message)}</div>`;
     return;
   }
+  if (isStale(ticket)) return;
 
   view.innerHTML = `
     ${connectBanner()}
@@ -519,7 +591,7 @@ async function deleteFromArchive(id) {
   try {
     await api("/api/campaigns/delete", { method: "POST", body: { campaign_id: id } });
     toast("Automation permanently deleted");
-    renderArchive();
+    if (store.page === "archive") renderArchive();
   } catch (e) {
     toast(e.message, true);
   }
@@ -551,7 +623,9 @@ function defaultDraft() {
   };
 }
 
-function draftFromCampaign(c) {
+function draftFromCampaign(campaign) {
+  const c = structuredClone(campaign); // edits must not reach the saved copy in store.campaigns
+  const reply = c.public_reply || {};
   return {
     campaign_id: c.campaign_id,
     name: c.name || c.campaign_id,
@@ -559,7 +633,7 @@ function draftFromCampaign(c) {
     media_thumb: (store.media.find((m) => m.id === c.media_id) || {}).thumbnail_url || "",
     keywords: c.keywords || [],
     exclude: c.exclude || [],
-    public_reply: c.public_reply || { enabled: false, texts: ["Sent you a DM! 📩"] },
+    public_reply: { enabled: !!reply.enabled, texts: Array.isArray(reply.texts) ? reply.texts : ["Sent you a DM! 📩"] },
     opening_enabled: true,
     check_follow: !!c.check_follow,
     ask_email: !!c.ask_email,
@@ -571,6 +645,7 @@ function draftFromCampaign(c) {
 
 async function renderCreate() {
   const view = $("#view");
+  const ticket = ++renderTicket;
   if (!(store.status || {}).connected) return renderConnectGate(view, "The automation builder and its media picker");
   if (!store.draft) {
     store.draft = defaultDraft();
@@ -585,7 +660,10 @@ async function renderCreate() {
   } catch (e) {
     // media may fail if not connected; keep going with what we have
   }
+  if (isStale(ticket)) return;
   const d = store.draft;
+  // Open the full grid when the chosen post sits past the first row, or it looks like none is picked.
+  store.mediaShowAll = store.media.findIndex((m) => m.id === d.media_id) >= MEDIA_ROW_SIZE;
 
   view.innerHTML = "";
   view.appendChild(el(connectBanner() || "<span></span>"));
@@ -639,9 +717,7 @@ async function renderCreate() {
       try {
         await api("/api/campaigns/delete", { method: "POST", body: { campaign_id: d.campaign_id } });
         toast("Automation deleted");
-        store.page = "automations";
-        paintNav();
-        route();
+        goTo("automations");
       } catch (e) {
         toast(e.message, true);
       }
@@ -715,13 +791,13 @@ function renderSections() {
       <div class="toggle-row"><div><div class="tr-title">An opening DM</div><div class="tr-sub">Sent as a private reply with a button so it survives the Requests folder. Required to start the funnel.</div></div>
         <label class="switch"><input type="checkbox" id="opening_enabled" ${d.opening_enabled ? "checked" : ""}/><span class="slider"></span></label></div>
       <div id="opening_wrap" style="${d.opening_enabled ? "" : "display:none"}">
-        <label class="field"><span class="label">Opening message</span><textarea id="c_opening">${esc(d.copy.opening)}</textarea></label>
+        <label class="field"><span class="label">Opening message</span><textarea id="c_opening" maxlength="640">${esc(d.copy.opening)}</textarea></label>
         <label class="field"><span class="label">Button label</span><input type="text" id="c_opening_button" maxlength="20" value="${esc(d.copy.opening_button)}"/><span class="hint">Instagram allows 20 characters on a button.</span></label>
       </div>
       <div class="toggle-row"><div><div class="tr-title">Ask them to follow you first</div><div class="tr-sub">Self-attestation — the tap advances (the API can’t verify a specific follow).</div></div>
         <label class="switch"><input type="checkbox" id="check_follow" ${d.check_follow ? "checked" : ""}/><span class="slider"></span></label></div>
       <div id="follow_wrap" style="${d.check_follow ? "" : "display:none"}">
-        <label class="field"><span class="label">Follow message</span><textarea id="c_follow_gate">${esc(d.copy.follow_gate)}</textarea></label>
+        <label class="field"><span class="label">Follow message</span><textarea id="c_follow_gate" maxlength="640">${esc(d.copy.follow_gate)}</textarea></label>
         <label class="field"><span class="label">Follow button label</span><input type="text" id="c_follow_button" maxlength="20" value="${esc(d.copy.follow_button)}"/><span class="hint">Instagram allows 20 characters on a button.</span></label>
       </div>
       <div class="toggle-row"><div><div class="tr-title">Ask for their email</div><div class="tr-sub">Uses Instagram’s email chip, with a typed-reply fallback.</div></div>
@@ -822,7 +898,8 @@ function renderPreview() {
   if (!col) return;
   const avatar = s.profile_picture_url || "";
   const uname = s.username || "yourbrand";
-  const media = store.media.find((m) => m.id === d.media_id) || store.media[0] || {};
+  // Only stand in the newest post while none is chosen; for an older post it would show the wrong one.
+  const media = store.media.find((m) => m.id === d.media_id) || (d.media_id ? {} : store.media[0]) || {};
   const thumb = d.media_thumb || media.thumbnail_url || media.media_url || "";
   const kw = d.keywords[0] || "Link";
   const reward = d.reward.value || "your link";
@@ -986,50 +1063,70 @@ function buildCampaignFromDraft() {
 function validateDraft(d) {
   if (!d.media_id) return "Select a post or reel in section 1.";
   if (!d.keywords.length) return "Add at least one keyword in section 2.";
-  if (!d.reward.value) return "Add your link or reward in section 4.";
+  if (d.public_reply.enabled && !d.public_reply.texts.length) return "Write at least one public reply in section 2, or turn it off.";
   if (!d.opening_enabled) return "Turn on the opening DM — it’s required to start the funnel.";
+  if (!d.copy.opening.trim()) return "Write an opening message in section 3.";
+  if (!d.copy.delivery.trim()) return "Write a delivery message in section 4.";
+  const reward = d.reward.value.trim();
+  if (!reward) return "Add your link or reward in section 4.";
+  if (!d.copy.delivery.includes("{reward}") && !d.copy.delivery.includes(reward)) {
+    return "Your delivery message is missing {reward}, so nobody would get your link. Add {reward} where the link should go.";
+  }
   return null;
 }
 
+let saving = false;
+
 async function saveCampaign(activation) {
+  if (saving) return; // a second click before the first save returns would create a second automation
   const d = store.draft;
   const err = validateDraft(d);
-  if (err && activation === "activate") return toast(err, true);
-  if (err && !activation) return toast(err, true);
+  // Stopping always works: an unfinished edit is no reason to keep DMing people.
+  const stopOnly = activation === "deactivate" && err;
+  if (err && !stopOnly) return toast(err, true);
+  if (stopOnly && isDirty() && !confirm(`Stop this automation without saving your edits?\n\nThey can't be saved yet: ${err}`)) return;
+
+  const isNew = !d.campaign_id;
   const campaign = buildCampaignFromDraft();
-  // persist name inside config via copy? name is stored on the campaign object (config_json).
-  campaign.name = d.name;
   const active = activation === "activate" ? true : activation === "deactivate" ? false : d.active;
+  saving = true;
   try {
-    await api("/api/campaigns", { method: "POST", body: { campaign, active } });
-    if (activation) await api("/api/campaigns/status", { method: "POST", body: { campaign_id: campaign.campaign_id, active } });
-    d.campaign_id = campaign.campaign_id;
-    d.active = active;
+    if (stopOnly) {
+      await api("/api/campaigns/status", { method: "POST", body: { campaign_id: d.campaign_id, active: false } });
+    } else {
+      const sent = draftSnapshot();
+      await api("/api/campaigns", { method: "POST", body: { campaign, active } });
+      const editedMeanwhile = draftSnapshot() !== sent;
+      d.campaign_id = campaign.campaign_id;
+      d.active = active;
+      // Anything typed while the save was in flight is still unsaved, so leave it marked that way.
+      if (!editedMeanwhile) store.savedSnapshot = draftSnapshot();
+    }
+    if (store.draft !== d) return; // moved on while it was saving
     if (activation) {
-      markSaved();
       // Going live or stopping is the "I'm done editing" signal — land back on the automations list.
       toast(activation === "activate" ? "Automation is live" : "Automation stopped");
-      store.page = "automations";
-      paintNav();
-      route();
+      goTo("automations");
       return;
     }
-    markSaved();
-    $("#statuspill").className = `status-pill ${active ? "live" : "stopped"}`;
-    $("#statuspill").textContent = active ? "live" : "stopped";
-    $("#golive").textContent = active ? "Stop" : "Go live";
     toast("Saved");
+    if (isNew) renderCreate(); // it exists now: show its Delete button and dropdown entry
+    else refreshDirtyUI();
   } catch (e) {
     toast(e.message, true);
+  } finally {
+    saving = false;
   }
 }
 
 /* ================= DASHBOARD ================= */
 async function renderDashboard() {
   const view = $("#view");
+  const ticket = ++renderTicket;
   try {
     store.campaigns = (await api("/api/campaigns")).campaigns || [];
   } catch {}
+  if (!store.campaigns.some((c) => c.campaign_id === store.dashCampaign)) store.dashCampaign = "";
   const qs = new URLSearchParams();
   if (store.dashCampaign) qs.set("campaign_id", store.dashCampaign);
   qs.set("days", String(store.dashDays));
@@ -1037,9 +1134,11 @@ async function renderDashboard() {
   try {
     data = await api("/api/dashboard?" + qs.toString());
   } catch (e) {
+    if (isStale(ticket)) return;
     view.innerHTML = connectBanner() + `<div class="empty">${esc(e.message)}</div>`;
     return;
   }
+  if (isStale(ticket)) return;
   const c = data.cards;
   const card = (val, label, sub) => `<div class="metric"><div class="m-val">${val}</div><div class="m-label">${label}</div>${sub ? `<div class="m-sub">${sub}</div>` : ""}</div>`;
 
@@ -1094,22 +1193,26 @@ function pillClass(state) {
 
 async function renderContacts() {
   const view = $("#view");
+  const ticket = ++renderTicket;
   try {
     store.campaigns = (await api("/api/campaigns")).campaigns || [];
   } catch {}
+  if (!store.campaigns.some((c) => c.campaign_id === store.contactsCampaign)) store.contactsCampaign = "";
   const qs = new URLSearchParams();
   if (store.contactsCampaign) qs.set("campaign_id", store.contactsCampaign);
   let rows = [];
   try {
     rows = (await api("/api/contacts?" + qs.toString())).contacts || [];
   } catch (e) {
+    if (isStale(ticket)) return;
     view.innerHTML = connectBanner() + `<div class="empty">${esc(e.message)}</div>`;
     return;
   }
+  if (isStale(ticket)) return;
 
   view.innerHTML = `
     ${connectBanner()}
-    <div class="page-head"><div><div class="page-title">Contacts</div><div class="page-sub">Everyone who entered a campaign.</div></div>
+    <div class="page-head"><div><div class="page-title">Contacts</div><div class="page-sub">Everyone who entered a campaign.${rows.length >= 500 ? " Showing the latest 500; Export CSV has everyone." : ""}</div></div>
       <div class="toolbar">
         <div class="select-inline"><span class="muted">Campaign</span>
           <select id="ccamp"><option value="">All campaigns</option>${store.campaigns.map((x) => `<option value="${esc(x.campaign_id)}" ${x.campaign_id === store.contactsCampaign ? "selected" : ""}>${esc(x.name || x.campaign_id)}</option>`).join("")}</select></div>
