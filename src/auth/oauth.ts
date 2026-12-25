@@ -24,10 +24,30 @@ export function buildAuthorizeUrl(appId: string, redirectUri: string, state: str
   return url.toString();
 }
 
-interface ShortLivedTokenResponse {
-  access_token: string;
-  user_id: number | string;
-  permissions?: string[];
+interface ShortLivedToken {
+  access_token?: string;
+  user_id?: string;
+  permissions?: string[] | string;
+}
+
+/**
+ * Parse the code-exchange response. Meta documents it as `{ data: [ { access_token, ... } ] }` with
+ * comma-separated permissions, but also returns the same object unwrapped with an array — accept
+ * both. `user_id` can be a bare 17-digit number, which JSON.parse would silently round (it is past
+ * 2^53), so it is quoted first.
+ */
+export function parseShortLivedToken(text: string): { accessToken: string; userId: string; permissions?: string[] } {
+  const parsed = JSON.parse(text.replace(/"user_id"\s*:\s*(\d+)/g, '"user_id":"$1"')) as
+    | (ShortLivedToken & { data?: ShortLivedToken[] });
+  const t = parsed.data?.[0] ?? parsed;
+  if (!t.access_token) throw new Error("Instagram's reply did not include an access token");
+  const permissions = typeof t.permissions === "string" ? t.permissions.split(",").map((p) => p.trim()) : t.permissions;
+  return { accessToken: t.access_token, userId: String(t.user_id ?? ""), permissions };
+}
+
+/** Requested permissions Instagram did not grant. Empty when it did not report any. */
+export function missingScopes(granted: string[] | undefined): string[] {
+  return granted?.length ? SCOPES.filter((s) => !granted.includes(s)) : [];
 }
 
 /** Exchange the authorization code for a short-lived token (server-side, uses APP_SECRET). */
@@ -51,8 +71,7 @@ export async function exchangeCodeForShortLivedToken(
   });
   const text = await res.text();
   if (!res.ok) throw new InstagramApiError(`code exchange failed: ${text}`, res.status);
-  const json = JSON.parse(text) as ShortLivedTokenResponse;
-  return { accessToken: json.access_token, userId: String(json.user_id), permissions: json.permissions };
+  return parseShortLivedToken(text);
 }
 
 interface LongLivedTokenResponse {
@@ -79,5 +98,5 @@ export async function exchangeForLongLivedToken(
   const text = await res.text();
   if (!res.ok) throw new InstagramApiError(`long-lived exchange failed: ${text}`, res.status);
   const json = JSON.parse(text) as LongLivedTokenResponse;
-  return { accessToken: json.access_token, expiresIn: json.expires_in };
+  return { accessToken: json.access_token, expiresIn: json.expires_in ?? 60 * 86400 };
 }
