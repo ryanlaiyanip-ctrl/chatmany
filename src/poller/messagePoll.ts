@@ -17,11 +17,11 @@
 
 import { kvGet, kvSet, now } from "../db";
 import type { Runtime } from "../runtime";
-import { toUnixSeconds } from "../runtime";
+import { isOwnAccount, toUnixSeconds } from "../runtime";
 import type { NormalizedMessage } from "../types";
 
 const CURSOR_KEY = "last_msg_poll_ts";
-const ERROR_KEY = "last_msg_poll_error";
+export const MESSAGE_POLL_ERROR_KEY = "last_msg_poll_error";
 const OVERLAP_SECONDS = 120; // small look-back so nothing is missed between ticks
 
 /**
@@ -62,7 +62,7 @@ export async function pollMessages(rt: Runtime, db: D1Database): Promise<void> {
     outer: for (const convo of conversations) {
       for (const m of convo.messages?.data ?? []) {
         const fromId = m.from?.id;
-        if (!fromId || fromId === rt.igUserId) continue; // skip our own outbound messages
+        if (!fromId || isOwnAccount(rt, fromId, m.from?.username)) continue; // skip our own outbound messages
         const ts = toUnixSeconds(m.created_time);
         if (ts < floor) continue;
         if (handled >= MAX_MESSAGES_PER_TICK) break outer;
@@ -105,17 +105,17 @@ export async function pollMessages(rt: Runtime, db: D1Database): Promise<void> {
 
 /** Record why the last poll was unhealthy, so /auth/status can surface it instead of failing mute. */
 async function recordPollError(db: D1Database, message: string): Promise<void> {
-  await kvSet(db, ERROR_KEY, JSON.stringify({ at: now(), message: message.slice(0, 300) }));
+  await kvSet(db, MESSAGE_POLL_ERROR_KEY, JSON.stringify({ at: now(), message: message.slice(0, 300) }));
 }
 
 async function clearPollError(db: D1Database): Promise<void> {
-  const existing = await kvGet(db, ERROR_KEY);
-  if (existing) await kvSet(db, ERROR_KEY, "");
+  const existing = await kvGet(db, MESSAGE_POLL_ERROR_KEY);
+  if (existing) await kvSet(db, MESSAGE_POLL_ERROR_KEY, "");
 }
 
 /** The last poll error, for the status endpoint. Null when the last poll was clean. */
 export async function getPollError(db: D1Database): Promise<{ at: number; message: string } | null> {
-  const raw = await kvGet(db, ERROR_KEY);
+  const raw = await kvGet(db, MESSAGE_POLL_ERROR_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as { at: number; message: string };

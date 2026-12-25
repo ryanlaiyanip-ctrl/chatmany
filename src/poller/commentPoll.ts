@@ -4,18 +4,25 @@
 
 import { getActiveCampaigns, countEventsGlobal, kvGet, kvSet, now } from "../db";
 import type { Runtime } from "../runtime";
-import { toUnixSeconds } from "../runtime";
+import { isOwnAccount, toUnixSeconds } from "../runtime";
 import type { NormalizedComment } from "../types";
 
 // Private replies cap ~750/hr; DMs ~200/hr. Openings are private replies that open a DM, so we
 // pace against the stricter DM limit with margin.
 const OPENING_CAP_PER_HOUR = 180;
 
-const ERROR_KEY = "last_comment_poll_error";
+// Instagram only allows a private reply within 7 days of the comment. Older ones can never succeed,
+// and used to be retried every minute (after a public "Sent you a DM!" that was never true).
+const PRIVATE_REPLY_WINDOW = 7 * 86400;
+
+export const COMMENT_POLL_ERROR_KEY = "last_comment_poll_error";
 
 export async function pollComments(rt: Runtime, db: D1Database): Promise<void> {
   const campaigns = await getActiveCampaigns(db);
-  if (campaigns.length === 0) return;
+  if (campaigns.length === 0) {
+    if (await kvGet(db, COMMENT_POLL_ERROR_KEY)) await kvSet(db, COMMENT_POLL_ERROR_KEY, "");
+    return;
+  }
 
   const sinceHour = now() - 3600;
   const openingsThisHour = await countEventsGlobal(db, "opening_sent", sinceHour);
@@ -29,12 +36,16 @@ export async function pollComments(rt: Runtime, db: D1Database): Promise<void> {
   let handled = 0;
   let failed = 0;
   let lastError = "";
+  let unreadable = 0;
+  let readError = "";
   for (const mediaId of mediaIds) {
     let comments;
     try {
       comments = await rt.client.getComments(mediaId);
     } catch (e) {
-      console.warn(`[chatmany] getComments(${mediaId}) failed: ${e instanceof Error ? e.message : e}`);
+      unreadable++;
+      readError = e instanceof Error ? e.message : String(e);
+      console.warn(`[chatmany] getComments(${mediaId}) failed: ${readError}`);
       continue;
     }
     for (const c of comments) {
@@ -49,6 +60,9 @@ export async function pollComments(rt: Runtime, db: D1Database): Promise<void> {
         );
         continue;
       }
+      if (isOwnAccount(rt, igsid, c.from?.username ?? c.username)) continue;
+      const timestamp = toUnixSeconds(c.timestamp);
+      if (timestamp < now() - PRIVATE_REPLY_WINDOW) continue;
       const evt: NormalizedComment = {
         kind: "comment",
         comment_id: c.id,
@@ -56,7 +70,7 @@ export async function pollComments(rt: Runtime, db: D1Database): Promise<void> {
         username: c.from?.username ?? c.username,
         text: c.text ?? "",
         media_id: mediaId,
-        timestamp: toUnixSeconds(c.timestamp),
+        timestamp,
       };
       // Pass the campaigns we already fetched so the engine doesn't re-query per comment.
       // Isolated per comment, for the same reason pollMessages isolates per message: handleComment
@@ -80,19 +94,24 @@ export async function pollComments(rt: Runtime, db: D1Database): Promise<void> {
   // EVERY comment fails now returns normally, where it used to throw. Without this the dashboard
   // would read healthy while no lead had been answered for hours, which is the exact failure mode
   // the message poll's health signal was added for. Surface it the same way.
-  if (failed > 0) {
-    await kvSet(db, ERROR_KEY, JSON.stringify({
+  if (unreadable > 0) {
+    await kvSet(db, COMMENT_POLL_ERROR_KEY, JSON.stringify({
+      at: now(),
+      message: `couldn't read comments on ${unreadable} of ${mediaIds.length} post(s): ${readError}`.slice(0, 300),
+    }));
+  } else if (failed > 0) {
+    await kvSet(db, COMMENT_POLL_ERROR_KEY, JSON.stringify({
       at: now(),
       message: `${failed}/${handled} comment(s) failed; last: ${lastError}`.slice(0, 300),
     }));
-  } else if (await kvGet(db, ERROR_KEY)) {
-    await kvSet(db, ERROR_KEY, "");
+  } else if (await kvGet(db, COMMENT_POLL_ERROR_KEY)) {
+    await kvSet(db, COMMENT_POLL_ERROR_KEY, "");
   }
 }
 
 /** The last comment-poll error, for the status endpoint. Null when the last poll was clean. */
 export async function getCommentPollError(db: D1Database): Promise<{ at: number; message: string } | null> {
-  const raw = await kvGet(db, ERROR_KEY);
+  const raw = await kvGet(db, COMMENT_POLL_ERROR_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as { at: number; message: string };
