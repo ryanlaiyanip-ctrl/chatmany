@@ -46,7 +46,7 @@ GRAPH_VERSION = "v23.0"
 #
 # Pushed webhook events are verified and processed the moment they arrive under EITHER setting.
 # So instant delivery is not something you switch on here — it comes from registering a callback
-# URL with Meta, which is step 3.5 of the README's setup. Part 6 is how you confirm it took.
+# URL with Meta, which is step 3.2 of the README's setup. Part 6 is how you confirm it took.
 #
 # The combination you want is this one: MODE = "polling" AND a registered callback URL. Push makes
 # delivery instant; the 60-second poll sits underneath and catches anything a delivery drops.
@@ -61,16 +61,17 @@ MODE = "polling"
 # (the 60s tick was refused, the next chance was 120s). 60 makes every tick count, which is the
 # fastest polling can go: worst case ~60s from comment to DM instead of ~120s.
 #
-# This is the SAFETY NET, not your delivery path. If you completed step 3.5 of the setup, Meta
+# This is the SAFETY NET, not your delivery path. If you completed step 3.2 of the setup, Meta
 # pushes each comment to you and the DM goes out in a second or two; this poll only catches what a
 # push delivery drops. 60s is polling's floor — it is what you fall back to, and what you get if
-# you skipped 3.5. Either way, LEAVE MODE as "polling".
+# you skipped 3.2. Either way, LEAVE MODE as "polling".
 POLL_INTERVAL_SECONDS = "60"
 # Only used when MODE = "webhook": how often to run a slow reconciliation poll that catches anything
 # a webhook delivery missed (Meta gives up after a few retries; a redeploy or a blip loses those leads with
 # nothing to notice it). Safe to run alongside push — the engine's idempotency ledgers mean an
 # already-handled comment is recognised and skipped, never re-sent. Set to "off" for pure push.
 WEBHOOK_RECONCILE_SECONDS = "900"
-# Redirect URI registered in your Meta app. Must match exactly: https://<your-worker>/auth/callback
-# You MUST change this before deploying — the placeholder is not a working URL.
-REDIRECT_URI = "https://REPLACE-WITH-YOUR-WORKER-URL.workers.dev/auth/callback"
+# Leave this empty. chatmany uses its own address + /auth/callback, which is what you register with
+# Meta in step 3.1. Only set it if you need a different address, such as a custom domain, and then
+# it must match the one in Meta exactly: https://<your-address>/auth/callback
+REDIRECT_URI = ""

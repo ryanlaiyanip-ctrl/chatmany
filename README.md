@@ -46,10 +46,11 @@ wrong, and check with me at each one:
    creates the correct token automatically. That button's token expires in
    hours and cannot be upgraded.
 
-3. The redirect URL must be registered in TWO separate places in the Meta
-   dashboard. Filling in one does not fill in the other.
+3. To connect Instagram, I sign in at my own chatmany address and click the
+   "Connect Instagram" button. Do NOT send me to /auth/authorize directly,
+   and do not have me edit REDIRECT_URI in wrangler.toml: leave it empty.
 
-4. The app MUST be Published (switched from Development to Live). If it
+4. The app MUST be Published (Live, not in Development). If it
    isn't, Instagram returns empty comment and message lists with no error,
    and nothing works while looking completely fine.
 
@@ -91,7 +92,7 @@ You do not need to know how to code. Every terminal command is written out to co
 
 **Two things to have open the whole time:** a browser, and a blank note (Notes, Notepad, anything).
 
-You'll collect **five values** into that note as you go, and later steps refer to them by these exact names:
+You'll collect **six values** into that note as you go, and later steps refer to them by these exact names:
 
 | Name | You get it in |
 |---|---|
@@ -207,9 +208,9 @@ Inside it you'll find two values:
 
 #### 1.7 — Add your Instagram account as a tester
 
-Still on the same Customize page, scroll to the section named **"Add or remove Instagram testers"** (usually section 3).
+In the **left sidebar**, click **App roles** → **Roles**, then **Add People**. Choose **Instagram Tester**, type your Instagram username (without the `@`), and click **Add**.
 
-Click **Add people**, type your Instagram username (without the `@`), and click **Add**.
+> Some dashboards also have an **"Add or remove Instagram testers"** section on the Customize page. Either one works.
 
 **Now accept the invite from inside Instagram itself** — adding it here only *sends* an invitation:
 
@@ -219,7 +220,7 @@ Click **Add people**, type your Instagram username (without the `@`), and click 
 
 > ⚠️ **This only works on a desktop browser.** The Instagram phone app does not show tester invites anywhere in its settings — there is no way to accept from your phone. If you can't find the option, that's why: switch to a computer.
 
-> ⚠️ The Meta dashboard shows a blank status either way, so it will **not** tell you whether you did this. If you skip it, Part 4 fails with `Insufficient Developer Role`.
+> ⚠️ The Meta dashboard shows a blank status either way, so it will **not** tell you whether you did this. If you skip it, Part 4 fails with `Insufficient Developer Role` or `Unsupported request - method type: get`.
 
 > ### ✅ Before leaving Part 1, confirm all three:
 > 1. Section 1 "Add required messaging permissions" shows a **green checkmark**
@@ -278,6 +279,8 @@ Return to your terminal. It should say **"Successfully logged in."**
 npx wrangler d1 create chatmany
 ```
 
+If it asks **`Would you like Wrangler to add it on your behalf?`**, answer **no**. Your settings file already has a slot for it, and a second copy stops the deploy.
+
 The output contains a line that looks like this:
 
 ```
@@ -292,7 +295,7 @@ Open the file `wrangler.toml`, which is inside the `chatmany` folder you just do
 
 > **You only need to change one line in this file: the database ID, below.** Everything else is
 > already set correctly. In particular, leave `MODE = "polling"` exactly as it is. Despite the name
-> it does not control whether delivery is instant — instant comes from step 3.5 — and changing it
+> it does not control whether delivery is instant — instant comes from step 3.2 — and changing it
 > to `"webhook"` is the most common way people accidentally make chatmany 15× slower.
 
 **Easiest way to find it:** in the same terminal you've been using, run this — it opens the exact right folder in a window, no hunting:
@@ -314,7 +317,7 @@ database_name = "chatmany"
 database_id = "REPLACE-WITH-THE-ID-FROM-wrangler-d1-create"
 ```
 
-Replace **only** the value inside the quotes on the `database_id` line with your `DATABASE ID`. Keep the quote marks. Change nothing else — the `REDIRECT_URI` line further down gets fixed in Part 3.
+Replace **only** the value inside the quotes on the `database_id` line with your `DATABASE ID`. Keep the quote marks. Change nothing else — you can leave `REDIRECT_URI` further down empty. chatmany works out its own address.
 
 Save: **Cmd+S** (Mac) or **Ctrl+S** (Windows).
 
@@ -369,7 +372,7 @@ This one you **make up yourself** — nothing to copy. It's the password for you
 npx wrangler secret put WEBHOOK_VERIFY_TOKEN
 ```
 
-Another one you **make up yourself**. Meta echoes this back to prove your web address really belongs to you, in step 3.5.
+Another one you **make up yourself**. Meta echoes this back to prove your web address really belongs to you, in step 3.2.
 
 Any long random string is fine — mash the keyboard again. **Write it in your note as `VERIFY TOKEN`**; you'll paste the exact same value into Meta shortly.
 
@@ -400,61 +403,27 @@ https://chatmany.your-name.workers.dev
 
 ### Part 3 — Give your address back to Meta, then Publish
 
-Four separate places need `MY ADDRESS`. Missing any one of them breaks Part 4, so tick them off as you go.
+Meta needs `MY ADDRESS` in three places (3.1, 3.2 and 3.3), and then you publish. Do all four steps before Part 4.
 
 **Always copy-paste `MY ADDRESS` — never retype it.** A single wrong character fails with an error that doesn't mention typos.
 
-#### 3.1 — Fix the redirect line in your settings file
-
-Open `wrangler.toml` again (same file as step 2.5). Near the bottom, find:
-
-```toml
-REDIRECT_URI = "https://REPLACE-WITH-YOUR-WORKER-URL.workers.dev/auth/callback"
-```
-
-Replace what's inside the quotes with **`MY ADDRESS` + `/auth/callback`**. If your address is `https://chatmany.abc123.workers.dev`, it becomes:
-
-```toml
-REDIRECT_URI = "https://chatmany.abc123.workers.dev/auth/callback"
-```
-
-Save the file.
-
-> ⚠️ **You must change this line.** The placeholder is not a real address, so leaving it means Instagram has nowhere valid to send you back to. The app still deploys and looks fine either way, which is what makes this easy to miss.
-
-#### 3.2 — Push that change live
-
-```bash
-npm run deploy
-```
-
-#### 3.3 — Register the redirect URL — place 1 of 2
+#### 3.1 — Register your redirect URL
 
 Go to [developers.facebook.com](https://developers.facebook.com) → **My Apps** → click your app.
 
-In the **left sidebar**, click **Facebook Login for Business**, then click **Settings** underneath it.
-
-> Yes, "Facebook" — even though you're using Instagram Login. Meta puts this setting there anyway. This is not a mistake in these instructions.
-
-Scroll to **"Client OAuth settings"** and find the box labelled **"Valid OAuth Redirect URIs."**
-
-Paste **`MY ADDRESS` + `/auth/callback`** into it and **press Enter** (it becomes a blue tag).
-
-Scroll to the bottom and click **Save changes**. *Nothing on this page saves by itself.*
-
-#### 3.4 — Register the redirect URL — place 2 of 2
-
 In the **left sidebar**, click **Use cases** → **Customize** (same page as Part 1).
 
-Scroll to the section **"Set up Instagram business login"** (usually section 4).
+Scroll to the section **"Set up Instagram business login"** (usually section 3 or 4) and open **Business login settings**.
 
-It has its **own separate redirect URL field**. Paste **the exact same value** — `MY ADDRESS` + `/auth/callback` — and click **Save**.
+In the **OAuth redirect URIs** box, paste **`MY ADDRESS` + `/auth/callback`** — for example `https://chatmany.abc123.workers.dev/auth/callback` — and click **Save**.
 
-> ⚠️ This is a genuinely separate setting from 3.3. Filling in one does not fill in the other, and both are required.
+> **On some dashboards the box is right there in the section** instead of behind a settings button. It's the same box.
+>
+> It must match exactly: `https`, `/auth/callback` on the end, and no slash after it.
 
-#### 3.5 — Turn on instant delivery
+#### 3.2 — Turn on instant delivery
 
-You're already in the dashboard with your address in hand, so do this now. It is what makes a DM
+This is what makes a DM
 arrive a second or two after someone comments, instead of up to a minute later.
 
 In the left sidebar go to **Webhooks** → choose **Instagram**, then **Subscribe to this object**:
@@ -484,7 +453,7 @@ failure shows an error anywhere.
 > name — see [Part 6](#part-6--confirm-instant-delivery-is-on). Changing it will make things slower,
 > not faster.
 
-#### 3.6 — Fill in the three legal URLs
+#### 3.3 — Fill in the three legal URLs
 
 In the **left sidebar**, click **App settings** → **Basic**.
 
@@ -496,36 +465,40 @@ Fill in these three boxes using `MY ADDRESS` — chatmany already serves all thr
 | Terms of Service URL | `MY ADDRESS` + `/terms` |
 | User data deletion → Data deletion instructions URL | `MY ADDRESS` + `/data-deletion` |
 
-Also upload an **App icon** — any square image, 1024×1024. Meta refuses to publish without one.
+Also upload an **App icon** (any square image, 1024×1024) and pick a **Category** (Messaging is fine). Meta can refuse to publish without them.
 
 Click **Save changes** at the bottom.
 
-#### 3.7 — Publish the app
+#### 3.4 — Publish the app
 
-At the top of the dashboard, find the toggle that says **Development** and switch it to **Live**. (On some layouts this is a **Publish** button instead.)
+In the **left sidebar**, click **Publish**, then the **Publish** button. (Older layouts have a **Development / Live** toggle at the top of the page instead. Switch it to **Live**.)
 
 > ⚠️ **This step is not optional, and skipping it fails in a way that looks like a bug in chatmany.** While the app sits in Development mode, Instagram accepts your login but then returns **empty lists** for comments and messages. Your campaigns will simply never fire, with no error anywhere.
 
 > ### ✅ Before leaving Part 3:
 > 1. Open all three in your browser — `MY ADDRESS` + `/privacy`, `/terms`, `/data-deletion`. Each must show a real page, not "not found."
-> 2. The toggle at the top of the dashboard reads **Live**, not Development.
+> 2. The dashboard says your app is published (or **Live**), not in Development.
+3. The redirect URL from 3.1 is still there when you reload that page.
 
 ---
 
 ### Part 4 — Connect your Instagram account
 
-Open a browser tab logged into the Instagram account you added as a tester in step 1.7.
-
-Go to **`MY ADDRESS` + `/auth/authorize`** — for example `https://chatmany.abc123.workers.dev/auth/authorize`.
-
-Instagram shows its own permission screen. Click **Allow**.
+1. In your browser, log into [instagram.com](https://instagram.com) as the account you added as a tester in step 1.7.
+2. In the same browser, open **`MY ADDRESS`** — for example `https://chatmany.abc123.workers.dev`.
+3. Sign in with your **`OWNER TOKEN`** from step 2.7.
+4. Click the blue **Connect Instagram** button.
+5. Instagram shows its own permission screen. **Leave every switch on** and click **Allow**.
+6. You land on a page that says **Connected ✅**. Click **Open your dashboard**.
 
 > 🔒 You're typing your password on **instagram.com**, not into chatmany. chatmany never sees it — it only receives a token afterwards.
 
-You'll bounce back to your own site. That's it — you're connected. The token lasts 60 days and renews itself daily, automatically.
+The token lasts 60 days and chatmany renews it for you.
 
 > ### ✅ Confirm it worked:
-> Go to **`MY ADDRESS` + `/`**, sign in with your `OWNER TOKEN`, and check that your Instagram username and profile picture appear.
+> Your Instagram username appears at the bottom left of the dashboard.
+
+**Need to reconnect or switch accounts?** Click **Disconnect** under your username, then **Connect Instagram** again. Your automations and contacts are kept.
 
 ---
 
@@ -540,13 +513,7 @@ Two possible causes.
 
 **Cause 1 — wrong app ID (most likely).** You used the App ID from *App settings → Basic* instead of the Instagram app ID.
 
-Check what your site is actually sending. Paste this into your terminal, replacing the address with yours:
-
-```bash
-curl -s -o /dev/null -D - https://chatmany.abc123.workers.dev/auth/authorize | grep -i location
-```
-
-Read the `client_id=` number in the output. Now compare it to the **Instagram app ID** at *Use cases → Customize → API setup with Instagram login*.
+Check what your site is actually sending: on Instagram's error page, look in the browser's address bar for `client_id=` and read the number after it. Compare it to the **Instagram app ID** at *Use cases → Customize → API setup with Instagram login*.
 
 **Different?** That's your bug. Fix it:
 
@@ -568,9 +535,33 @@ npm run deploy
 
 Good news — your app ID is right, this error only appears after that hurdle. Check in order:
 
-1. **Is the app Live?** Step 3.6. In Development mode only accepted testers can log in.
+1. **Is the app Live?** Step 3.4. In Development mode only accepted testers can log in.
 2. **Did you accept the tester invite inside Instagram?** Step 1.7 — *Settings and privacy → Apps and websites → Tester invites → Accept*. Adding the account on Meta's dashboard only sends the invite. The dashboard's status column stays blank whether or not you accepted, so it can't tell you.
 3. **Wait 5 minutes and retry.** Publishing takes a little while to take effect.
+</details>
+
+<details>
+<summary><b>"Unsupported request - method type: get"</b></summary>
+
+This one is misleading. It almost always means the Instagram account hasn't **accepted the tester invite**. Redo step 1.7 on a computer, then click **Connect Instagram** again.
+</details>
+
+<details>
+<summary><b>The page just says "unauthorized"</b></summary>
+
+You opened `/auth/authorize` directly on an older version. Open `MY ADDRESS` instead, sign in, and click **Connect Instagram**. Then [update](#updating-an-existing-install).
+</details>
+
+<details>
+<summary><b>"That connection link expired"</b></summary>
+
+Each attempt works once, for an hour. Go back to your dashboard and click **Connect Instagram** again.
+</details>
+
+<details>
+<summary><b>"The database isn't set up or is out of date"</b></summary>
+
+Run `npm run db:migrate:remote` in your chatmany folder, then reload the page.
 </details>
 
 <details>
@@ -578,15 +569,17 @@ Good news — your app ID is right, this error only appears after that hurdle. C
 
 The address you're being sent back to isn't registered with Meta, or doesn't match exactly.
 
-Both places must contain the **identical** value — 3.3 (*Facebook Login for Business → Settings*) **and** 3.4 (*Use cases → Customize → Set up Instagram business login*).
+The box in step 3.1 must contain exactly **`MY ADDRESS` + `/auth/callback`**. Check for a missing `/auth/callback`, `http://` instead of `https://`, or a slash on the very end.
 
-Check for: a missing `/auth/callback` on the end, `http://` instead of `https://`, a trailing slash, or the `REPLACE-WITH-YOUR-WORKER-URL` placeholder left behind in `wrangler.toml` from step 3.1.
+Then open `wrangler.toml` and look at the `REDIRECT_URI` line. It should be empty (`REDIRECT_URI = ""`), or exactly the same address as in step 3.1. If you change it, run `npm run deploy`.
+
+If both are right and your dashboard's sidebar also has **Facebook Login for Business → Settings**, add the same address to **Valid OAuth Redirect URIs** there too.
 </details>
 
 <details>
 <summary><b>Login works, but comments and messages never trigger anything</b></summary>
 
-Your app is still in **Development** mode — step 3.7. Instagram returns empty lists rather than an error, so nothing appears broken.
+Your app is still in **Development** mode — step 3.4. Instagram returns empty lists rather than an error, so nothing appears broken.
 </details>
 
 <details>
@@ -633,20 +626,20 @@ curl -X POST https://chatmany.abc123.workers.dev/config/import \
   --data @config.json
 ```
 
-Your automation is now live. With step 3.5 done, Meta pushes each new comment to you the moment it happens, so the DM goes out within a second or two. The once-a-minute cron keeps running underneath as a safety net, catching anything a push delivery drops. Comment a keyword from a **second** test account and you'll get: opening DM → (follow gate) → (email ask) → reward, per your toggles.
+Your automation is now live. With step 3.2 done, Meta pushes each new comment to you the moment it happens, so the DM goes out within a second or two. The once-a-minute cron keeps running underneath as a safety net, catching anything a push delivery drops. Comment a keyword from a **second** test account and you'll get: opening DM → (follow gate) → (email ask) → reward, per your toggles.
 
-> ✅ **Final end-to-end verification, before you consider this ready to show anyone else:** comment your keyword from the second account and confirm the opening DM lands within a second or two (if it consistently takes ~60 seconds, push isn't arriving and the cron is doing the work — see [Part 6](#part-6--confirm-instant-delivery-is-on)), and that it lands in that account's **Requests** folder (not Primary — that's expected for a first-time commenter, see the postback-button note under [How it works](#how-it-works)). Then work through the full funnel yourself (tap the button → follow-gate if enabled → email-ask if enabled → reward) and check the **Dashboard** tab shows those events incrementing in real time. If the DM never arrives, re-check the Publish step (3.7) first — an empty comments feed is the most common cause, not a config mistake in the campaign itself.
+> ✅ **Final end-to-end verification, before you consider this ready to show anyone else:** comment your keyword from the second account and confirm the opening DM lands within a second or two (if it consistently takes ~60 seconds, push isn't arriving and the cron is doing the work — see [Part 6](#part-6--confirm-instant-delivery-is-on)), and that it lands in that account's **Requests** folder (not Primary — that's expected for a first-time commenter, see the postback-button note under [How it works](#how-it-works)). Then work through the full funnel yourself (tap the button → follow-gate if enabled → email-ask if enabled → reward) and check the **Dashboard** tab shows those events incrementing in real time. If the DM never arrives, re-check the Publish step (3.4) first — an empty comments feed is the most common cause, not a config mistake in the campaign itself.
 
 ---
 
 ### Part 6 — Confirm instant delivery is on
 
-Step 3.5 is what makes delivery instant. This part is how you check it actually took, and what to
+Step 3.2 is what makes delivery instant. This part is how you check it actually took, and what to
 do if it didn't. **Nothing here is optional configuration** — it's verification.
 
 #### 6.1 — Check your account is subscribed
 
-Registering the callback URL in 3.5 subscribed your **app**. Your **account** also has to be
+Registering the callback URL in 3.2 subscribed your **app**. Your **account** also has to be
 subscribed, and those are two different things. This is the single most common reason someone gets
 "the webhook verified fine but nothing ever arrives".
 
@@ -657,23 +650,25 @@ handles it. To confirm:
 curl -s -H "Authorization: Bearer YOUR_OWNER_TOKEN" https://chatmany.abc123.workers.dev/admin/webhook
 ```
 
+*(On Windows PowerShell, type `curl.exe` instead of `curl`, here and below.)*
+
 Look for `"subscribed": true`. If it says `false` — most likely because you connected Instagram
-before doing step 3.5 — subscribe it now:
+before doing step 3.2 — subscribe it now:
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer YOUR_OWNER_TOKEN" https://chatmany.abc123.workers.dev/admin/webhook
 ```
 
-Disconnecting and reconnecting from the dashboard does the same thing.
+Clicking **Disconnect** and then **Connect Instagram** in the dashboard does the same thing.
 
 #### 6.2 — If DMs still take ~60 seconds
 
 That's the signal push isn't arriving and the cron is covering for it. In order of likelihood:
 
 1. **The account isn't subscribed** — 6.1 above.
-2. **Only one field is ticked** in 3.5. You need `comments` *and* `messages`.
+2. **Only one field is ticked** in 3.2. You need `comments` *and* `messages`.
 3. **The callback URL is wrong** — it must end in `/webhook`, over `https`, with no trailing slash.
-4. **The app isn't published** — step 3.7. In Development mode Instagram returns empty lists
+4. **The app isn't published** — step 3.4. In Development mode Instagram returns empty lists
    rather than errors, so nothing looks broken.
 
 Nobody is lost while you sort this out. The cron is still polling every 60 seconds underneath, so
@@ -684,7 +679,7 @@ leads keep being answered — just slower.
 Leave `MODE = "polling"` in `wrangler.toml`.
 
 This trips people up because the setting is called `MODE` and it accepts the value `"webhook"`, so
-it reads like the switch for what you set up in 3.5. **It isn't.** Pushed events are verified and
+it reads like the switch for what you set up in 3.2. **It isn't.** Pushed events are verified and
 processed the moment they arrive under either setting. `MODE` only controls how often the cron runs
 underneath.
 
@@ -736,8 +731,9 @@ Four things matter, and two of them will bite us if you get them wrong:
    ever, and no error appears anywhere. Migrating first is always safe,
    because the currently running version ignores anything new.
 
-2. `git pull` WILL refuse to merge, for everyone. Setup had me edit two lines
-   in wrangler.toml (database_id and REDIRECT_URI), so my copy always differs
+2. `git pull` WILL refuse to merge, for everyone. Setup had me edit
+   wrangler.toml (database_id, and REDIRECT_URI on older installs), so my copy
+   always differs
    from the new one. Do NOT try to teach me git conflict resolution. Instead:
    print those two lines first so I can save them, discard my copy of that one
    file, pull, then have me paste the two values back in. That is what the
@@ -773,7 +769,7 @@ Cloudflare login and my chatmany folder ready.
 
 ### Step 1 — Write down the values you changed
 
-Setup had you edit exactly two lines in `wrangler.toml`. Print them:
+Setup had you edit `wrangler.toml`: the `database_id` line and, on older installs, `REDIRECT_URI`. Print both:
 
 ```bash
 grep -E '^database_id|^REDIRECT_URI' wrangler.toml
@@ -788,7 +784,7 @@ Copy both lines into your note. You'll paste them back in Step 2.
 ### Step 2 — Get the new code
 
 Your copy of `wrangler.toml` differs from the new one, so git will refuse to merge them. Since you
-saved both values in Step 1, the simplest thing is to take the new file and re-paste them:
+saved those values in Step 1, the simplest thing is to take the new file and re-paste them:
 
 ```bash
 git checkout -- wrangler.toml
@@ -796,8 +792,8 @@ git pull
 npm install
 ```
 
-Now open `wrangler.toml` and put your two lines back — same as steps 2.5 and 3.1, using the values
-from your note. Everything else in the file is meant to be the new version.
+Now open `wrangler.toml` and put your `database_id` back (same as step 2.5), using the value from
+your note. Put `REDIRECT_URI` back too if yours had a real address in it. If it was empty, leave it empty. Everything else in the file is meant to be the new version.
 
 > **Nothing else you own lives in the repo.** Your secrets are stored in Cloudflare, and your
 > campaigns and contacts are in the database. Pulling new code touches neither.
@@ -842,7 +838,7 @@ Want `"subscribed": true`. If it's `false`, or the whole thing 404s, see
 Older installs were polling-only, so DMs took up to a minute. Nothing about updating turns that on
 by itself — push needs a callback URL registered with Meta, which is a one-time job in their
 dashboard. Do [step 2.7's `WEBHOOK_VERIFY_TOKEN`](#27--set-your-four-secret-values) and
-[step 3.5](#35--turn-on-instant-delivery), then [Part 6](#part-6--confirm-instant-delivery-is-on)
+[step 3.2](#32--turn-on-instant-delivery), then [Part 6](#part-6--confirm-instant-delivery-is-on)
 to confirm. Five minutes, and DMs land in a second or two instead of up to sixty.
 
 ---
@@ -862,6 +858,8 @@ to confirm. Five minutes, and DMs land in a second or two instead of up to sixty
 - **Button labels are capped at 20 characters.** Instagram rejects a longer postback title outright, and that rejection is definitive — the send would be retried on every poll forever without ever succeeding. The builder stops you typing past the limit, and the engine trims defensively for campaigns imported from `config.json`.
 - **Each button carries its own campaign — when the press arrives by webhook.** Push delivers the postback payload, so a press says which automation it belongs to, and someone who commented on two of your posts and has two funnels open advances only the funnel whose button they pressed. Polling never sees the payload, so a press received that way is indistinguishable from a typed reply. A *typed* reply carries no such information either way and still advances every open funnel — Instagram doesn't say which one it answers, and there is nothing to infer it from.
 - **Email capture** uses Instagram's native `user_email` quick-reply chip, with a typed-reply fallback — an address is pulled out of a longer sentence if need be, and the reward is only ever sent once a real one is captured. A reply that isn't an address gets re-asked, but **at most twice**: repeatedly DMing someone who isn't engaging is the pattern platform spam detection looks for, and attachments count too, since a photo or sticker arrives with no text. Hitting the cap only stops the nudging — an address sent later is still captured and still delivers.
+- **It ignores your own comments** and replies, so a public reply that contains the keyword can't set it off again.
+- **Comments older than 7 days are skipped.** Instagram doesn't allow a private reply after that.
 - **Idempotent everywhere**, including across overlapping poll invocations. A comment is processed exactly once and a person gets exactly one DM per campaign, even across re-polls, webhook retries, or an overlapping cron tick racing a manual `/admin/poll` call.
 - **Rate-safe.** Sends are paced with a throttle + exponential backoff on 429s, plus a conservative account-wide hourly cap on opening DMs.
 - **Instant delivery does not depend on `MODE`.** If a callback URL is registered in your Meta app, pushed events are verified and handed to the engine the moment they arrive — whatever `MODE` is set to. Every request is authenticated against an `X-Hub-Signature-256` HMAC of your app secret; unsigned or mis-signed requests are rejected. Push also carries the postback payload, which polling never sees.
@@ -894,6 +892,7 @@ src/
   db.ts               D1 data-access helpers
   runtime.ts          builds the per-invocation API client + queue + engine
   api/client.ts       thin wrappers over graph.instagram.com
+  health.ts           connection + poll health for the dashboard
   auth/               OAuth onboarding + token refresh
   engine/             transport-agnostic state machine (match, transitions, engine)
   poller/             comment + message polls
