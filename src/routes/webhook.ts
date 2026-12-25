@@ -13,8 +13,9 @@
 // (mandatory) then normalizes comment/message events into the same transport-agnostic engine.
 
 import { WEBHOOK_FIELDS } from "../api/client";
-import { buildRuntime, toUnixSeconds } from "../runtime";
+import { buildRuntime, isOwnAccount, toUnixSeconds } from "../runtime";
 import type { Env, NormalizedComment, NormalizedMessage } from "../types";
+import { extractEmail } from "../engine/match";
 import { json } from "./http";
 
 /** GET /webhook — Meta subscription verification handshake. */
@@ -135,6 +136,7 @@ export async function handleWebhookEvent(env: Env, req: Request): Promise<Respon
       const igsid = v.from?.id;
       const mediaId = v.media?.id;
       if (!igsid || !mediaId || !v.id) continue;
+      if (isOwnAccount(rt, igsid, v.from?.username)) continue; // includes our own public replies
       const evt: NormalizedComment = {
         kind: "comment",
         comment_id: v.id,
@@ -171,6 +173,8 @@ export async function handleWebhookEvent(env: Env, req: Request): Promise<Respon
         igsid,
         text: m.message?.text ?? m.postback?.title,
         payload,
+        // The email chip returns the address as its payload.
+        email: extractEmail(m.message?.quick_reply?.payload) ?? undefined,
         timestamp: m.timestamp ? Math.floor(m.timestamp / 1000) : toUnixSeconds(undefined),
       };
       await dispatch(`message from ${igsid}`, () => rt.engine.handleMessage(evt));
