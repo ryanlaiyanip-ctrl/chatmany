@@ -482,6 +482,23 @@ export async function kvSet(db: D1Database, key: string, value: string): Promise
 }
 
 /**
+ * Delete a kv row, returning true only if it existed and was written after `sinceTs`. One statement,
+ * so two requests can never both consume the same one-time value.
+ */
+export async function kvConsume(db: D1Database, key: string, sinceTs: number): Promise<boolean> {
+  const res = await db.prepare("DELETE FROM kv WHERE key = ? AND updated_at >= ?").bind(key, sinceTs).run();
+  return (res.meta.changes ?? 0) > 0;
+}
+
+/** Drop kv rows under a prefix written before `beforeTs`. */
+export async function kvPrune(db: D1Database, prefix: string, beforeTs: number): Promise<void> {
+  await db
+    .prepare("DELETE FROM kv WHERE substr(key, 1, ?) = ? AND updated_at < ?")
+    .bind(prefix.length, prefix, beforeTs)
+    .run();
+}
+
+/**
  * Atomically claim the poll slot: returns true only if no other invocation has claimed it within
  * the last `intervalSeconds` — false if it's not due yet, or another invocation (an overlapping
  * cron tick, or /admin/poll racing the cron) already claimed it. This replaces a check-then-act

@@ -61,6 +61,17 @@ export function pollIntervalSeconds(env: Env): number | null {
   return Number.isFinite(n) && n > 0 ? Math.max(MIN_POLL_SECONDS, n) : DEFAULT_RECONCILE_SECONDS;
 }
 
+/**
+ * Did the connected account write this itself? The bot must never answer its own comments: it can't
+ * DM itself, and a public reply that contains the keyword ("Link sent!") would trigger another reply,
+ * forever. Checked by name as well as id, since Meta scopes ids differently across endpoints.
+ */
+export function isOwnAccount(rt: Pick<Runtime, "igUserId"> & { auth?: AuthRow }, id?: string, username?: string): boolean {
+  if (id && id === rt.igUserId) return true;
+  const own = rt.auth?.username?.toLowerCase();
+  return Boolean(own && username && username.toLowerCase() === own);
+}
+
 /** Parse an ISO-8601 timestamp (Graph `created_time`/`timestamp`) to unix seconds. */
 export function toUnixSeconds(iso: string | undefined): number {
   if (!iso) return now();
